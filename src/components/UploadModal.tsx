@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { 
   X, 
   Upload, 
@@ -46,6 +46,72 @@ export default function UploadModal({
 
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+
+  // File drag & drop + selector state
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFile = (file: File) => {
+    if (!file.type.startsWith("video/")) {
+      alert("Please select a valid video file.");
+      return;
+    }
+
+    // Create local object URL
+    const localUrl = URL.createObjectURL(file);
+    setVideoUrl(localUrl);
+
+    // Set default thumbnail to first preset or a gorgeous random frame-like preset
+    setThumbnailUrl("https://images.unsplash.com/photo-1531403009284-440f080d1e12?auto=format&fit=crop&w=800&q=80");
+
+    // Extract file name without extension for draft & final titles
+    const nameWithoutExt = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
+    setDraftTitle(nameWithoutExt);
+    setFinalTitle(nameWithoutExt);
+
+    // Try to get duration using a temporary video element
+    const tempVideo = document.createElement("video");
+    tempVideo.preload = "metadata";
+    tempVideo.src = localUrl;
+    tempVideo.onloadedmetadata = () => {
+      const durationSecs = tempVideo.duration;
+      if (durationSecs && !isNaN(durationSecs)) {
+        const mins = Math.floor(durationSecs / 60);
+        const secs = Math.floor(durationSecs % 60);
+        const formattedDuration = `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+        setDuration(formattedDuration);
+      }
+    };
+
+    setStep(1);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = () => {
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      handleFile(e.dataTransfer.files[0]);
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      handleFile(e.target.files[0]);
+    }
+  };
+
+  const handleZoneClick = () => {
+    fileInputRef.current?.click();
+  };
 
   // Preloaded royalty-free stock streams
   const stockStreams = [
@@ -195,19 +261,44 @@ export default function UploadModal({
 
           {step === 0 && (
             <div className="space-y-6">
+              {/* Hidden file input */}
+              <input
+                type="file"
+                ref={fileInputRef}
+                className="hidden"
+                accept="video/*"
+                onChange={handleFileChange}
+              />
+
               {/* Drag & Drop Visual Box */}
               <div 
-                onClick={() => setStep(1)}
-                className="border-2 border-dashed border-white/10 hover:border-indigo-500/40 bg-white/3 rounded-2xl p-8 text-center space-y-4 cursor-pointer transition-all duration-300 group"
+                onClick={handleZoneClick}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={`border-2 border-dashed rounded-2xl p-8 text-center space-y-4 cursor-pointer transition-all duration-300 group ${
+                  isDragging 
+                    ? "border-indigo-500 bg-indigo-500/10 shadow-[0_0_20px_rgba(99,102,241,0.15)]" 
+                    : "border-white/10 hover:border-indigo-500/40 bg-white/3"
+                }`}
               >
                 <div className="w-14 h-14 rounded-full bg-indigo-500/10 text-indigo-400 flex items-center justify-center mx-auto group-hover:scale-105 transition-transform duration-300 shadow-md border border-indigo-500/25">
                   <Upload className="w-6 h-6" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-zinc-200">Drag & Drop files or Select a Broadcast</h4>
+                  <h4 className="text-sm font-bold text-zinc-200">
+                    {isDragging ? "Drop your video file here!" : "Drag & Drop files or Select a Broadcast"}
+                  </h4>
                   <p className="text-[11px] text-zinc-500 mt-1">Supports MP4, MOV, or WebM · Up to 2 GB video files</p>
                 </div>
-                <button className="bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs font-bold py-1.5 px-4 rounded-lg transition shadow-md cursor-pointer border border-white/5">
+                <button 
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleZoneClick();
+                  }}
+                  className="bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs font-bold py-1.5 px-4 rounded-lg transition shadow-md cursor-pointer border border-white/5"
+                >
                   Select Local File
                 </button>
               </div>
