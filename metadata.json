@@ -1,0 +1,6 @@
+{
+  "name": "Streamly",
+  "description": "A feature-rich YouTube-like video sharing platform and creator studio featuring AI Title & Description generation, simulated AI Audience reactions, interactive Creator Copilots, and vertical Shorts swipe loops.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
