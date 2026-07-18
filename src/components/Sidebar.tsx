@@ -35,6 +35,7 @@ export default function Sidebar({
     { id: "home", label: "Home", icon: Home },
     { id: "shorts", label: "Clips", icon: Flame },
     { id: "subscriptions", label: "Subscriptions", icon: Tv },
+    { id: "ai-creator", label: "AI Studio", icon: Sparkles },
   ];
 
   const personalNav = [

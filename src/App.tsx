@@ -13,6 +13,9 @@ import AICreatorChat from "./components/AICreatorChat";
 import ShortsViewer from "./components/ShortsViewer";
 import UploadModal from "./components/UploadModal";
 import ChannelProfile from "./components/ChannelProfile";
+import AICreatorStudio from "./components/AICreatorStudio";
+import MoodPlaylists from "./components/MoodPlaylists";
+import MiniPlayer from "./components/MiniPlayer";
 import { Video, ShortVideo, Comment, Playlist, Channel, Notification } from "./types";
 import { 
   Tv, 
@@ -32,6 +35,7 @@ import {
   HelpCircle
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import ReactMarkdown from "react-markdown";
 
 export default function App() {
   // Global View / Navigation States
@@ -88,8 +92,28 @@ export default function App() {
   // Collapsible Video Description state
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   
+  // AI Video Summaries state
+  const [summaries, setSummaries] = useState<Record<string, string>>({});
+  const [isSummarizing, setIsSummarizing] = useState(false);
+  
   // Tab for Watch Page side elements ("next" vs "chat")
   const [watchSidebarTab, setWatchSidebarTab] = useState<"next" | "chat">("next");
+
+  // Theatre Mode state
+  const [isTheatreMode, setIsTheatreMode] = useState(false);
+
+  // Mini-Player state
+  const [miniPlayerTime, setMiniPlayerTime] = useState(0);
+  const [miniPlayerActive, setMiniPlayerActive] = useState(false);
+  const [miniPlayerPlaying, setMiniPlayerPlaying] = useState(false);
+
+  // Automatically minimize playing video into Mini-Player when navigating away from Watch tab
+  useEffect(() => {
+    if (activeTab !== "watch" && selectedVideo !== null) {
+      setMiniPlayerActive(true);
+      setMiniPlayerPlaying(true);
+    }
+  }, [activeTab, selectedVideo]);
 
   // Fetch initial datasets from server-side Express endpoints
   useEffect(() => {
@@ -133,6 +157,32 @@ export default function App() {
     }, 2800);
   };
 
+  // AI Video Summarization logic utilizing server-side Gemini endpoint
+  const handleSummarizeVideo = async (videoId: string) => {
+    if (summaries[videoId]) {
+      triggerToast("AI Summary is already generated below! ✨");
+      return;
+    }
+    setIsSummarizing(true);
+    try {
+      const res = await fetch(`/api/videos/${videoId}/summarize`, {
+        method: "POST"
+      });
+      const data = await res.json();
+      if (data.summary) {
+        setSummaries(prev => ({ ...prev, [videoId]: data.summary }));
+        triggerToast("Gemini summarized this video perfectly! 🚀");
+      } else {
+        triggerToast("Failed to generate AI summary: " + (data.error || "unknown error"));
+      }
+    } catch (err) {
+      console.error("Summarization request failed:", err);
+      triggerToast("Error communicating with AI summarizer.");
+    } finally {
+      setIsSummarizing(false);
+    }
+  };
+
   // Channel database generator
   const getChannelDetails = (creatorId: string): Channel => {
     if (creatorId === "user_channel") {
@@ -156,6 +206,9 @@ export default function App() {
     setActiveTab("watch");
     setDescriptionExpanded(false);
     setWatchSidebarTab("next");
+    setMiniPlayerActive(false);
+    setMiniPlayerTime(0);
+    setMiniPlayerPlaying(true);
 
     // Add to history
     if (!historyVideoIds.includes(video.id)) {
@@ -394,6 +447,15 @@ export default function App() {
                 <p className="text-xs text-zinc-400">Everything you have watched, saved, or liked</p>
               </div>
 
+              {/* AI Auto-Curated Mood Playlists */}
+              <MoodPlaylists
+                likedVideoIds={likedVideoIds}
+                savedVideoIds={savedVideoIds}
+                videos={videos}
+                onWatchVideo={handleWatchVideo}
+                triggerToast={triggerToast}
+              />
+
               {/* Liked list segment */}
               <div className="space-y-4">
                 <h3 className="text-sm font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-2">
@@ -515,18 +577,48 @@ export default function App() {
             </div>
           )}
 
+          {activeTab === "ai-creator" && (
+            <AICreatorStudio
+              videos={videos}
+              shorts={shorts}
+              onAddGeneratedVideo={(newVideo) => {
+                setVideos([newVideo, ...videos]);
+                triggerToast("AI broadcast deployed and published! 🚀");
+                setActiveTab("home");
+              }}
+              creatorName={userChannel.name}
+              creatorAvatar={userChannel.avatar}
+              userChannel={userChannel}
+            />
+          )}
+
           {/* Dynamic Watch View (Immersive player + creator chat + comment thread) */}
           {activeTab === "watch" && selectedVideo && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 animate-fade-in text-left">
               
-              {/* Primary Player + comments panel (Left column) */}
-              <div className="lg:col-span-2 space-y-6">
-                
-                {/* Custom Video Player component */}
+              {/* Custom Video Player container */}
+              <div className={
+                isTheatreMode 
+                  ? "lg:col-span-3 lg:col-start-1 lg:row-start-1" 
+                  : "lg:col-span-2 lg:col-start-1 lg:row-start-1"
+              }>
                 <VideoPlayer
                   videoUrl={selectedVideo.videoUrl}
                   thumbnailUrl={selectedVideo.thumbnailUrl}
+                  description={selectedVideo.description}
+                  isTheatreMode={isTheatreMode}
+                  onToggleTheatreMode={() => setIsTheatreMode(!isTheatreMode)}
+                  initialTime={miniPlayerTime}
+                  onTimeUpdateCallback={(time) => setMiniPlayerTime(time)}
+                  onToggleMiniPlayer={() => {
+                    setMiniPlayerActive(true);
+                    setActiveTab("home");
+                  }}
                 />
+              </div>
+
+              {/* Video details & comments section */}
+              <div className="lg:col-span-2 lg:col-start-1 lg:row-start-2 space-y-6">
 
                 {/* Video metrics details, likes, description */}
                 <div className="space-y-4">
@@ -600,6 +692,15 @@ export default function App() {
                       </button>
 
                       <button
+                        onClick={() => handleSummarizeVideo(selectedVideo.id)}
+                        disabled={isSummarizing}
+                        className={`flex items-center gap-1.5 font-extrabold text-xs px-4 py-2 rounded-xl transition duration-150 cursor-pointer border bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white shadow-lg shadow-indigo-500/15 border-none disabled:opacity-50 disabled:cursor-not-allowed`}
+                      >
+                        <Sparkles className="w-4 h-4 animate-pulse" />
+                        <span>{isSummarizing ? "Summarizing..." : summaries[selectedVideo.id] ? "View AI Summary" : "AI Summarize"}</span>
+                      </button>
+
+                      <button
                         onClick={() => alert("Simulated video link copied to clipboard!")}
                         className="flex items-center justify-center p-2 rounded-xl bg-[#0c0c0c] border border-white/5 hover:border-white/10 text-zinc-300 hover:text-white cursor-pointer transition"
                         title="Share Broadcast link"
@@ -608,6 +709,70 @@ export default function App() {
                       </button>
                     </div>
                   </div>
+
+                  {/* AI Video Summary Panel */}
+                  <AnimatePresence>
+                    {(isSummarizing || summaries[selectedVideo.id]) && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        className="bg-indigo-950/15 border border-indigo-500/20 rounded-2xl p-5 space-y-3 relative overflow-hidden"
+                      >
+                        <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-indigo-500 via-purple-500 to-indigo-500" />
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Sparkles className="w-4 h-4 text-indigo-400" />
+                            <h3 className="text-xs font-extrabold text-indigo-300 uppercase tracking-wider font-mono">
+                              AI Cognitive Video Summary
+                            </h3>
+                          </div>
+                          <div className="flex items-center gap-2.5">
+                            {summaries[selectedVideo.id] && (
+                              <button
+                                onClick={() => {
+                                  navigator.clipboard.writeText(summaries[selectedVideo.id]);
+                                  triggerToast("Summary copied to clipboard!");
+                                }}
+                                className="text-[10px] font-bold font-mono px-2 py-1 rounded bg-indigo-950/40 hover:bg-indigo-900/40 text-indigo-300 transition cursor-pointer"
+                              >
+                                Copy
+                              </button>
+                            )}
+                            <button
+                              onClick={() => {
+                                setSummaries(prev => {
+                                  const copy = { ...prev };
+                                  delete copy[selectedVideo.id];
+                                  return copy;
+                                });
+                              }}
+                              className="text-zinc-400 hover:text-zinc-200 text-xs font-bold cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+
+                        {isSummarizing ? (
+                          <div className="py-6 flex flex-col items-center justify-center gap-3">
+                            <div className="flex gap-1.5 items-center justify-center">
+                              <span className="w-2 h-2 bg-indigo-500 rounded-full animate-bounce [animation-delay:-0.3s]" />
+                              <span className="w-2 h-2 bg-purple-500 rounded-full animate-bounce [animation-delay:-0.15s]" />
+                              <span className="w-2 h-2 bg-indigo-400 rounded-full animate-bounce" />
+                            </div>
+                            <p className="text-[11px] font-mono text-indigo-300/80 animate-pulse text-center">
+                              Gemini is analyzing speech transcripts & synthesizing highlights...
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="text-xs text-zinc-200 leading-relaxed prose prose-invert prose-xs max-w-none">
+                            <ReactMarkdown>{summaries[selectedVideo.id]}</ReactMarkdown>
+                          </div>
+                        )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
 
                   {/* Collapsible video description box */}
                   <div className="bg-[#0c0c0c] border border-white/5 rounded-2xl p-4.5 space-y-2">
@@ -647,7 +812,11 @@ export default function App() {
               </div>
 
               {/* Sidebar: Next Up list / Chat with AI Creator (Right column) */}
-              <div className="space-y-6">
+              <div className={`space-y-6 ${
+                isTheatreMode
+                  ? "lg:col-span-1 lg:col-start-3 lg:row-start-2"
+                  : "lg:col-span-1 lg:col-start-3 lg:row-start-1 lg:row-span-2"
+              }`}>
                 
                 {/* Segmented controls sidebar tab */}
                 <div className="flex bg-[#0c0c0c] border border-white/5 p-1.5 rounded-xl gap-2">
@@ -740,6 +909,26 @@ export default function App() {
           creatorAvatar={userChannel.avatar}
         />
       )}
+
+      {/* Floating Mini-Player */}
+      <AnimatePresence>
+        {activeTab !== "watch" && selectedVideo && miniPlayerActive && (
+          <MiniPlayer
+            video={selectedVideo}
+            initialTime={miniPlayerTime}
+            isPlaying={miniPlayerPlaying}
+            onTimeUpdate={(time) => setMiniPlayerTime(time)}
+            onClose={() => {
+              setMiniPlayerActive(false);
+              setSelectedVideo(null);
+            }}
+            onExpand={() => {
+              setActiveTab("watch");
+              setMiniPlayerActive(false);
+            }}
+          />
+        )}
+      </AnimatePresence>
 
       {/* Slide-Up Toast Overlay */}
       <AnimatePresence>

@@ -104,7 +104,9 @@ export default function ChannelProfile({
             <h1 className="text-xl sm:text-2xl font-extrabold text-zinc-100 flex items-center gap-2 justify-center sm:justify-start">
               {channel.name}
               {channel.verified && (
-                <CheckCircle className="w-5 h-5 text-indigo-500 fill-indigo-500/10" title="Verified Creator" />
+                <span title="Verified Creator">
+                  <CheckCircle className="w-5 h-5 text-indigo-500 fill-indigo-500/10" />
+                </span>
               )}
             </h1>
             
